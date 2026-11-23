@@ -1,0 +1,20 @@
+{
+  "_说明": "演练用：primary 故意填错 key，验证网关会自动降级到 deepseek。",
+  "chain": ["broken-primary", "deepseek"],
+  "providers": {
+    "broken-primary": {
+      "base_url": "https://api.deepseek.com",
+      "model": "deepseek-chat",
+      "api_key": "sk-this-key-is-deliberately-wrong",
+      "price_in": 2.0,
+      "price_out": 8.0
+    },
+    "deepseek": {
+      "base_url": "https://api.deepseek.com",
+      "model": "deepseek-chat",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "price_in": 2.0,
+      "price_out": 8.0
+    }
+  }
+}

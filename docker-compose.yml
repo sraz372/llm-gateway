@@ -1,0 +1,22 @@
+services:
+  gateway:
+    build: .
+    image: llm-gateway:local
+    container_name: llm-gateway
+    ports:
+      - "8100:8100"
+    env_file:
+      - .env
+    environment:
+      GATEWAY_DB: /app/data/usage.db
+    volumes:
+      - ./data:/app/data
+      # 想用自定义 provider 配置就打开下面这行
+      # - ./providers.json:/app/providers.json
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

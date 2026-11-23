@@ -1,0 +1,27 @@
+{
+  "_说明": "复制成 providers.json 改这个文件，就能覆盖内置预设（每项的 key 用 api_key_env 指向环境变量，别把 key 写进来提交）。",
+  "chain": ["deepseek", "qwen", "kimi"],
+  "providers": {
+    "deepseek": {
+      "base_url": "https://api.deepseek.com",
+      "model": "deepseek-chat",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "price_in": 2.0,
+      "price_out": 8.0
+    },
+    "qwen": {
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode",
+      "model": "qwen-plus",
+      "api_key_env": "DASHSCOPE_API_KEY",
+      "price_in": 0.8,
+      "price_out": 2.0
+    },
+    "kimi": {
+      "base_url": "https://api.moonshot.cn",
+      "model": "moonshot-v1-8k",
+      "api_key_env": "MOONSHOT_API_KEY",
+      "price_in": 12.0,
+      "price_out": 12.0
+    }
+  }
+}
