@@ -18,8 +18,21 @@ from . import config
 from .dashboard import TEMPLATE
 from .providers import load_providers
 from .ratelimit import RateLimiter
+from .redis_limit import RedisSlidingWindowLimiter
 from .router import AllProvidersFailed, Router
 from .store import UsageStore
+
+
+def _create_limiter():
+    """有 REDIS_URL 走 Redis 滑动窗口（多副本共享），否则进程内令牌桶。"""
+    if config.REDIS_URL:
+        limiter = RedisSlidingWindowLimiter(
+            config.REDIS_URL, config.RATE_LIMIT_PER_MIN,
+            window_s=config.RATE_LIMIT_WINDOW_S,
+        )
+    else:
+        limiter = RateLimiter(config.RATE_LIMIT_PER_MIN)
+    return limiter
 
 
 def _create_state(app: FastAPI) -> None:
@@ -28,7 +41,7 @@ def _create_state(app: FastAPI) -> None:
     app.state.chain = chain
     app.state.store = UsageStore(config.DB_PATH)
     app.state.router = Router(providers, chain, store=app.state.store)
-    app.state.limiter = RateLimiter(config.RATE_LIMIT_PER_MIN)
+    app.state.limiter = _create_limiter()
 
 
 @asynccontextmanager
@@ -39,9 +52,14 @@ async def lifespan(app: FastAPI):
               "或用 GATEWAY_PROVIDERS_FILE 指定 providers.json")
     else:
         print(f"✅ 可用 provider：{app.state.chain}")
+    lim = app.state.limiter
+    print(f"🚦 限流后端：{lim.backend}（{config.RATE_LIMIT_PER_MIN} 次/"
+          f"{int(config.RATE_LIMIT_WINDOW_S)}s per key）")
     yield
     await app.state.router.aclose()
     app.state.store.close()
+    if hasattr(app.state.limiter, "close"):
+        app.state.limiter.close()
 
 
 app = FastAPI(title="LLM Gateway", version="1.0.0", lifespan=lifespan,
@@ -62,12 +80,18 @@ async def require_key(x_api_key: Optional[str] = Header(default=None),
 
 
 async def enforce_limit(request: Request, client_key: str = Depends(require_key)) -> str:
-    limiter: RateLimiter = request.app.state.limiter
-    if not limiter.allow(client_key):
+    limiter = request.app.state.limiter
+    verdict = limiter.check(client_key)
+    if not verdict.allowed:
         raise HTTPException(
             status_code=429,
-            detail=f"限流：每个 key 每分钟 {config.RATE_LIMIT_PER_MIN} 次",
-            headers={"Retry-After": "60"},
+            detail=f"限流：每个 key 每 {int(config.RATE_LIMIT_WINDOW_S)} 秒 "
+                   f"{config.RATE_LIMIT_PER_MIN} 次（后端 {limiter.backend}）",
+            headers={
+                "Retry-After": str(verdict.retry_after or 1),
+                "X-RateLimit-Limit": str(config.RATE_LIMIT_PER_MIN),
+                "X-RateLimit-Remaining": "0",
+            },
         )
     return client_key
 
@@ -132,6 +156,7 @@ async def health(request: Request):
         "providers": up,
         "chain": router.chain,
         "rate_limit_per_min": config.RATE_LIMIT_PER_MIN,
+        "rate_limit_backend": request.app.state.limiter.backend,
     }
 
 

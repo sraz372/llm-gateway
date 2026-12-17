@@ -8,6 +8,16 @@
 """
 import threading
 import time
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """一次限流判定的结果，Redis 版和内存版共用同一套返回结构。"""
+
+    allowed: bool
+    remaining: int      # 剩余配额，-1 表示不限流
+    retry_after: int    # 被拒时建议重试的秒数
 
 
 class TokenBucket:
@@ -40,12 +50,25 @@ class RateLimiter:
         self.per_minute = per_minute
         self._buckets: dict[str, TokenBucket] = {}
         self._lock = threading.Lock()
+        self.backend = "memory"
 
-    def allow(self, key: str = "anonymous") -> bool:
-        if self.per_minute <= 0:
-            return True
+    def _bucket(self, key: str) -> TokenBucket:
         with self._lock:
             bucket = self._buckets.get(key)
             if bucket is None:
                 bucket = self._buckets[key] = TokenBucket(self.per_minute)
-        return bucket.take()
+            return bucket
+
+    def check(self, key: str = "anonymous") -> Verdict:
+        if self.per_minute <= 0:
+            return Verdict(True, -1, 0)
+        bucket = self._bucket(key)
+        ok = bucket.take()
+        if ok:
+            return Verdict(True, max(0, int(bucket.tokens)), 0)
+        # 桶里差 1 个令牌，按补速推算要等几秒
+        wait = max(1, int(round((1 - bucket.tokens) / bucket.rate)))
+        return Verdict(False, 0, wait)
+
+    def allow(self, key: str = "anonymous") -> bool:
+        return self.check(key).allowed

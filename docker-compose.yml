@@ -1,4 +1,17 @@
 services:
+  redis:
+    image: redis:7-alpine
+    container_name: llm-gateway-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
   gateway:
     build: .
     image: llm-gateway:local
@@ -9,6 +22,9 @@ services:
       - .env
     environment:
       GATEWAY_DB: /app/data/usage.db
+      GATEWAY_REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - redis
     volumes:
       - ./data:/app/data
       # 想用自定义 provider 配置就打开下面这行
